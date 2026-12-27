@@ -609,6 +609,23 @@ function showNext() {
 }
 
 // ---------- Gemini ----------
+// Hiện số giây đang chờ, và tự gửi lại khi máy chủ Gemini bận
+async function askGemini(url, options) {
+  const label = $("bar").textContent, start = Date.now();
+  let note = "đang chờ Gemini trả lời";
+  const timer = setInterval(() => say(`${label}, ${note} (${Math.round((Date.now() - start) / 1000)} giây)`), 1000);
+  try {
+    for (const wait of [3, 8, 15, 0]) {
+      let r = null;
+      try { r = await fetch(url, options); } catch (e) { if (!wait) throw new Error("không kết nối được tới Gemini. Kiểm tra mạng rồi bấm lại."); }
+      if (r && ![500, 502, 503, 504].includes(r.status)) return r;
+      if (!wait) throw new Error("máy chủ Gemini đang quá tải. Chờ vài phút rồi bấm Dịch lại, các ngôn ngữ đã dịch vẫn được giữ.");
+      note = "Gemini đang bận, tool sẽ tự gửi lại";
+      await new Promise(ok => setTimeout(ok, wait * 1000));
+      note = "đã gửi lại, đang chờ Gemini trả lời";
+    }
+  } finally { clearInterval(timer); }
+}
 async function gemini(codes, withDesc, total) {
   const input = { title: $("title").value, ...(withDesc && { description: $("desc").value }) };
   const prompt = `Translate this YouTube video ${withDesc ? "title and description" : "title"} into each target language, written naturally for native viewers.
@@ -617,7 +634,7 @@ Every title must be at most 100 characters.${withDesc ? " Every description must
 Target languages (YouTube codes): ${codes.map(c => c === "iw" ? "iw (Hebrew)" : c === "pt" ? "pt (Brazilian Portuguese)" : c).join(", ")}.
 Return only a JSON object keyed by exactly these codes, each value ${withDesc ? '{"title":"...","description":"..."}' : '{"title":"..."}'}.
 ${JSON.stringify(input)}`;
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent($("model").value.trim())}:generateContent`, {
+  const r = await askGemini(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent($("model").value.trim())}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": $("key").value.trim() },
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } }) });
   const j = await r.json().catch(() => ({}));
